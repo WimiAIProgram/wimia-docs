@@ -112,9 +112,12 @@
 
 #### 3.2.1. Stars в боте
 
-1. `/buy` или кнопка «💳 Купить кредиты» в `/balance` показывает пакеты кредитов за Stars (вариант B:
-   кредитов меньше, чем за рубли, так как комиссия Telegram ~30%; цены в
-   `STARS_PRICE_CREDITS_PACKAGE_*`, кредиты в `STARS_CREDITS_PACKAGE_*` — предварительные).
+1. `/buy` или кнопка «💳 Купить кредиты» в `/balance` показывает пакеты кредитов за Stars:
+   кредитов столько же, сколько за рубли, а цена в Stars чуть выше и компенсирует комиссию
+   вывода Stars (~6–8% против ~4% у RollyPay; 30% в мобильных покупках — наценка
+   Apple/Google для покупателя, а не вычет из выплаты). Цены в
+   `STARS_PRICE_CREDITS_PACKAGE_*` и кредиты в `STARS_CREDITS_PACKAGE_*` — предварительные
+   (решение 61).
 2. Пользователь выбирает пакет (`credits:choose:{package_id}`); бот вызывает
    `create_invoice_link` (`currency="XTR"`, `provider_token=""`,
    `payload="credits:{package_id}:{telegram_id}"`, `title`, `description`, `prices`, без
