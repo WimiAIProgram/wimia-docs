@@ -1,0 +1,22 @@
+# Секреты и локальные файлы окружения
+.env
+.env.*
+!.env.example
+
+# Временные файлы и артефакты ОС/редакторов
+*.tmp
+*.swp
+*~
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Python и типовые артефакты
+__pycache__/
+*.pyc
+.venv/
+*.db
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
