@@ -103,10 +103,37 @@
 8. На бесплатном тарифе после успешного ответа вызывается MGRAM (если `MGRAM_ENABLED=true`;
    см. ниже) — отдельным сообщением, с маркировкой и только при отсутствии approval.
 
-### 3.2. Оплата кредитов (сайт → RollyPay → вебхук → бот)
+### 3.2. Оплата кредитов (два канала: Stars в боте и RollyPay на сайте)
 
-Кредиты продаются **только на сайте** через RollyPay (в Telegram —
-подписки за Stars, отдельный будущий поток).
+Кредиты продаются **двумя способами** и пополняют один и тот же баланс кредитов:
+- **Telegram Stars в боте** — одноразовый счёт (без `subscription_period`); идемпотентность по
+  `telegram_payment_charge_id`;
+- **RollyPay на сайте** — существующий поток заказов; идемпотентность по `order_id`.
+
+#### 3.2.1. Stars в боте
+
+1. `/buy` или кнопка «💳 Купить кредиты» в `/balance` показывает пакеты кредитов за Stars (вариант B:
+   кредитов меньше, чем за рубли, так как комиссия Telegram ~30%; цены в
+   `STARS_PRICE_CREDITS_PACKAGE_*`, кредиты в `STARS_CREDITS_PACKAGE_*` — предварительные).
+2. Пользователь выбирает пакет (`credits:choose:{package_id}`); бот вызывает
+   `create_invoice_link` (`currency="XTR"`, `provider_token=""`,
+   `payload="credits:{package_id}:{telegram_id}"`, `title`, `description`, `prices`, без
+   `subscription_period` — разовая покупка) и присылает ссылку «Оплатить N ⭐». Создание счёта
+   ограничено rate limit `ratelimit:subscribe:{telegram_id}` (5/час).
+3. `pre_checkout_query` (фильтр `credits:`) проверяет формат payload, владельца и
+   `total_amount` по конфигу; при несовпадении — отказ.
+4. `successful_payment` (фильтр `credits:`): `credit_service.apply_stars_credits_payment` в одной
+   транзакции проверяет `telegram_payment_charge_id` в `payment_events`/`credit_transactions`,
+   пишет `payment_events` (`event_type="stars_credits_purchase"`, `plan=package_id`,
+   `stars_amount`, payload), начисляет кредиты в `credit_transactions` (`reason="stars_purchase"`,
+   `idempotency_key="stars:{charge_id}"`, `telegram_payment_charge_id`) и отвечает «Зачислено N
+   кредитов. Ваш баланс: M». Повтор с тем же `charge_id` → ответ «платёж уже учтён», повторного
+   начисления нет. Полный `telegram_payment_charge_id` не логируется (только последние 4 символа).
+5. Хендлеры кредитов подключены в `build_router` **до** `subscription.router`: у подписки
+   `pre_checkout_query`/`successful_payment` без фильтра по payload, поэтому счета кредитов
+   перехватываются фильтрами `CreditsPreCheckoutFilter`/`CreditsPaymentFilter`.
+
+#### 3.2.2. RollyPay на сайте
 
 1. Пользователь авторизуется на сайте через Telegram Login Widget. Бэкенд
    проверяет HMAC-SHA256 подпись данных (ключ — SHA-256 от токена бота),
@@ -146,6 +173,12 @@
 `order_id` (статус `paid` + уникальный `idempotency_key` в леджере), вебхук
 терпим к повторной доставке. Сумма и состав пакета никогда не берутся из
 браузера.
+
+Оба канала (Stars в боте и RollyPay на сайте) пополняют один баланс кредитов
+(`credit_transactions`). История покупок в профиле
+(`GET /internal/users/{telegram_id}/profile`) объединяет заказы RollyPay
+(`source="rollypay"`) и покупки Stars (`source="stars"`, `stars_amount`,
+`amount_rub=null`) в `purchases` (последние 20 покупок).
 
 ### 3.3. Агент v1 и sandbox-сервис
 
@@ -249,7 +282,8 @@
 |---|---|---|
 | `users` | профиль пользователя | `telegram_id` (unique), `username`, `first_name`, `plan` (`free`/`start`/`pro`/`max`), `selected_model`, `message_count`, `is_blocked` |
 | `subscriptions` | активные/исторические подписки | `user_id` FK, `plan`, `started_at`, `expires_at`, индекс `(user_id, expires_at)` |
-| `credit_transactions` | леджер кредитов (баланс = `SUM(amount)`) | `user_id` FK, `amount` `Numeric(12,4)` (со знаком), `reason`, `idempotency_key` (unique, nullable) |
+| `credit_transactions` | леджер кредитов (баланс = `SUM(amount)`) | `user_id` FK, `amount` `Numeric(12,4)` (со знаком), `reason` (`purchase`/`usage`/`admin_grant`/`stars_purchase`), `idempotency_key` (unique, nullable), `telegram_payment_charge_id` (unique, nullable; Stars) |
+| `payment_events` | журнал платежей Telegram Stars (идемпотентность) | `id`, `user_id` FK, `telegram_id`, `event_type` (`stars_payment`/`stars_credits_purchase`), `plan` (тариф или package_id), `stars_amount`, `telegram_payment_charge_id` (unique), `provider_payment_charge_id`, `invoice_payload`, `created_at` |
 | `orders` | заказы на покупку кредитов | `order_id` (unique), `user_id` FK, `package_id`, `amount_rub`, `credits`, `status` (`pending`/`paid`/`failed`/`canceled`), `provider` (`rollypay`), `paid_at` |
 | `usage` | учёт запросов к моделям | `user_id` FK, `model`, `prompt_tokens`, `completion_tokens`, `total_tokens`, `cost_rub`, `source` (`free`/`subscription`/`credits`), `request_id`, `created_at`, индекс `(user_id, created_at)` |
 | `connectors` | зарегистрированные CLI-коннекторы | `connector_id` (unique), `name`, `owner_telegram_id`, `is_active`, `last_seen_at` |
