@@ -117,14 +117,19 @@
    вывода Stars (~6–8% против ~4% у RollyPay; 30% в мобильных покупках — наценка
    Apple/Google для покупателя, а не вычет из выплаты). Цены в
    `STARS_PRICE_CREDITS_PACKAGE_*` и кредиты в `STARS_CREDITS_PACKAGE_*` — предварительные
-   (решение 61).
+   (решение 61). Цена пересчитывается по живому курсу USD/RUB: `ExchangeRateService`
+   (`services/exchange_rate.py`) запрашивает `USD_RUB_API_URL` не чаще
+   `USD_RUB_CACHE_TTL_SECONDS`, кэширует в Redis `exchange:usd_rub`/`exchange:usd_rub:last` и
+   памяти; при сбое API — последний успешный курс или `USD_RUB_FALLBACK=81,9726`. Формула:
+   `stars_price = round(credits_target_rub / (0,013 × USD/RUB × 0,93))`; при 81,9726 ₽/USD
+   базовые 105/315/520/1030 ⭐, при 90 ₽/USD p100 ≈ 96 ⭐ (решение 64).
 2. Пользователь выбирает пакет (`credits:choose:{package_id}`); бот вызывает
    `create_invoice_link` (`currency="XTR"`, `provider_token=""`,
    `payload="credits:{package_id}:{telegram_id}"`, `title`, `description`, `prices`, без
    `subscription_period` — разовая покупка) и присылает ссылку «Оплатить N ⭐». Создание счёта
    ограничено rate limit `ratelimit:subscribe:{telegram_id}` (5/час).
 3. `pre_checkout_query` (фильтр `credits:`) проверяет формат payload, владельца и
-   `total_amount` по конфигу; при несовпадении — отказ.
+   `total_amount` по актуальному динамическому курсу; при несовпадении — отказ.
 4. `successful_payment` (фильтр `credits:`): `credit_service.apply_stars_credits_payment` в одной
    транзакции проверяет `telegram_payment_charge_id` в `payment_events`/`credit_transactions`,
    пишет `payment_events` (`event_type="stars_credits_purchase"`, `plan=package_id`,
